@@ -1,51 +1,104 @@
-# main.py
 import matplotlib.pyplot as plt
+
 from data import descargar_datos
-from strategies import cruce_medias
 from engine import ejecutar_backtest
+from metrics import calcular_metricas
+from strategies import cruce_medias
+from metrics import calcular_metricas
 
 
-def main():
-    # 1. Carga de datos y estrategia
-    datos = descargar_datos("AAPL", "2022-01-01", "2025-01-01")
-    datos = cruce_medias(datos, corta=20, larga=50)
+# Configuración por defecto (fácil de cambiar o parametrizar)
+TICKER = "AAPL"
+INICIO = "2022-01-01"
+FIN = "2025-01-01"
+CAPITAL_INICIAL = 10000
+MEDIA_CORTA = 20
+MEDIA_LARGA = 50
 
+
+def correr_backtest(
+    ticker: str,
+    inicio: str,
+    fin: str,
+    corta: int = 20,
+    larga: int = 50,
+    capital_inicial: float = 10000,
+) -> tuple:
+    """Descarga datos, aplica la estrategia y ejecuta el backtest."""
+    datos = descargar_datos(ticker, inicio, fin)
+    datos = cruce_medias(datos, corta=corta, larga=larga)
+    resultados = ejecutar_backtest(datos, capital_inicial=capital_inicial)
+    metricas = calcular_metricas(resultados, capital_inicial=capital_inicial)
+    
+    return datos, resultados, metricas
+
+
+def prueba_control(datos, capital_inicial: float = 10000) -> tuple[float, float, bool]:
+    """Verifica que con Senal=1 la estrategia iguala al buy & hold."""
+    datos_control = datos.copy()
+    datos_control["Senal"] = 1
+    res = ejecutar_backtest(datos_control, capital_inicial=capital_inicial)
+    cap_estrategia = float(res["Capital_Estrategia"].iloc[-1])
+    cap_buy_hold = float(res["Capital_BuyHold"].iloc[-1])
+    coincide = abs(cap_estrategia - cap_buy_hold) < 1e-6
+    return cap_estrategia, cap_buy_hold, coincide
+
+
+def imprimir_reporte(metricas: dict, control: tuple | None = None, titulo: str = "BACKTEST REAL") -> None:
+    """Muestra métricas por consola."""
+    if control is not None:
+        cap_est, cap_bh, coincide = control
+        print("=== PRUEBA DE CONTROL (Senal = 1) ===")
+        print(f"Capital final Estrategia: {cap_est:,.2f}")
+        print(f"Capital final Buy & Hold : {cap_bh:,.2f}")
+        print(f"¿Coinciden?: {coincide}")
+
+    print(f"\n=== {titulo} ===")
+    print(f"Capital final Estrategia : {metricas['capital_final_estrategia']:,.2f}")
+    print(f"Capital final Buy & Hold  : {metricas['capital_final_buy_hold']:,.2f}")
+    print(f"Retorno total Estrategia  : {metricas['retorno_total_estrategia']:.2%}")
+    print(f"Retorno total Buy & Hold   : {metricas['retorno_total_buy_hold']:.2%}")
+    print(f"CAGR Estrategia           : {metricas['cagr']:.2%}")
+    print(f"Max Drawdown              : {metricas['max_drawdown']:.2%}")
+    print(f"Max Drawdown Buy & Hold   : {metricas['max_drawdown_buy_hold']:.2%}")
+    print(f"Sharpe                    : {metricas['sharpe']:.2f}")
+
+
+def graficar(datos, ticker: str, corta: int, larga: int) -> None:
+    """Grafica precio, medias y señales."""
     cambios = datos["Senal"].diff()
     compras = datos[cambios == 1]
     ventas = datos[cambios == -1]
 
-    # 2. Prueba de control (Senal = 1)
-    datos_control = datos.copy()
-    datos_control["Senal"] = 1
-    res_control = ejecutar_backtest(datos_control)
-
-    print("=== PRUEBA DE CONTROL (Senal = 1) ===")
-    print(f"Capital final Estrategia: {res_control['Capital_Estrategia'].iloc[-1]:,.2f}")
-    print(f"Capital final Buy & Hold : {res_control['Capital_BuyHold'].iloc[-1]:,.2f}")
-    coincide = abs(
-        res_control["Capital_Estrategia"].iloc[-1]
-        - res_control["Capital_BuyHold"].iloc[-1]
-    ) < 1e-6
-    print("¿Coinciden?", coincide)
-
-    # 3. Backtest real
-    res = ejecutar_backtest(datos)
-    print("\n=== BACKTEST REAL (cruce 20/50) ===")
-    print(f"Capital final Estrategia: {res['Capital_Estrategia'].iloc[-1]:,.2f}")
-    print(f"Capital final Buy & Hold : {res['Capital_BuyHold'].iloc[-1]:,.2f}")
-
-    # 4. Gráfica
     fig, ax = plt.subplots(figsize=(12, 6))
     ax.plot(datos.index, datos["Close"], label="Cierre", alpha=0.5)
-    ax.plot(datos.index, datos["MA_corta"], label="Media 20")
-    ax.plot(datos.index, datos["MA_larga"], label="Media 50")
+    ax.plot(datos.index, datos["MA_corta"], label=f"Media {corta}")
+    ax.plot(datos.index, datos["MA_larga"], label=f"Media {larga}")
     ax.scatter(compras.index, compras["Close"], marker="^", color="green", s=100, label="Compra", zorder=5)
     ax.scatter(ventas.index, ventas["Close"], marker="v", color="red", s=100, label="Venta", zorder=5)
-    ax.set_title("AAPL: cruce de medias móviles (20/50)")
+    ax.set_title(f"{ticker}: cruce de medias móviles ({corta}/{larga})")
     ax.set_ylabel("Precio (USD)")
     ax.legend()
     ax.grid(alpha=0.3)
     plt.show()
+
+
+def main() -> None:
+    datos, _, metricas = correr_backtest(
+        ticker=TICKER,
+        inicio=INICIO,
+        fin=FIN,
+        corta=MEDIA_CORTA,
+        larga=MEDIA_LARGA,
+        capital_inicial=CAPITAL_INICIAL,
+    )
+    control = prueba_control(datos, capital_inicial=CAPITAL_INICIAL)
+    imprimir_reporte(
+        metricas,
+        control=control,
+        titulo=f"BACKTEST REAL (cruce {MEDIA_CORTA}/{MEDIA_LARGA})",
+    )
+    graficar(datos, ticker=TICKER, corta=MEDIA_CORTA, larga=MEDIA_LARGA)
 
 
 if __name__ == "__main__":

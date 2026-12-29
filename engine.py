@@ -1,12 +1,12 @@
 import pandas as pd
 
 
-def ejecutar_backtest(datos, capital_inicial=10000):
+def ejecutar_backtest(datos: pd.DataFrame, capital_inicial: float = 10000) -> pd.DataFrame:
     """
     Convierte la columna Senal (1=dentro, 0=fuera) en dinero ganado/perdido.
 
     Recibe un DataFrame con columnas 'Close' y 'Senal'.
-    Devuelve el mismo DataFrame (copia) con columnas nuevas:
+    Devuelve una copia con columnas nuevas:
       - Retorno_Activo
       - Posicion
       - Retorno_Estrategia
@@ -15,18 +15,17 @@ def ejecutar_backtest(datos, capital_inicial=10000):
     """
     datos = datos.copy()
 
-    # Paso 1: retorno diario del activo
+    # Retorno diario del activo
     datos["Retorno_Activo"] = datos["Close"].pct_change().fillna(0)
 
-    # Paso 2: posición = señal de ayer (shift 1), rellenar NaN con 0
+    # Posición = señal de ayer (evita lookahead). NaN inicial se asume fuera.
     datos["Posicion"] = datos["Senal"].shift(1).fillna(0)
 
-    # Paso 3: retorno de la estrategia = posición * retorno del activo
+    # Retorno de la estrategia = posición * retorno del activo
     datos["Retorno_Estrategia"] = datos["Posicion"] * datos["Retorno_Activo"]
-    
-    # Paso 4: capital de la estrategia = capital_inicial * (1+ret).cumprod()
+
+    # Curvas de capital
     datos["Capital_Estrategia"] = capital_inicial * (1 + datos["Retorno_Estrategia"]).cumprod()
-    
-    # Paso 5: capital boy & hold
     datos["Capital_BuyHold"] = capital_inicial * (1 + datos["Retorno_Activo"]).cumprod()
+
     return datos
