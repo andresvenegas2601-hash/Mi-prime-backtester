@@ -4,7 +4,6 @@ from data import descargar_datos
 from engine import ejecutar_backtest
 from metrics import calcular_metricas
 from strategies import cruce_medias
-from metrics import calcular_metricas
 
 
 # Configuración por defecto (fácil de cambiar o parametrizar)
@@ -37,7 +36,7 @@ def prueba_control(datos, capital_inicial: float = 10000) -> tuple[float, float,
     """Verifica que con Senal=1 la estrategia iguala al buy & hold."""
     datos_control = datos.copy()
     datos_control["Senal"] = 1
-    res = ejecutar_backtest(datos_control, capital_inicial=capital_inicial)
+    res=ejecutar_backtest(datos_control, capital_inicial=capital_inicial, comision=0)
     cap_estrategia = float(res["Capital_Estrategia"].iloc[-1])
     cap_buy_hold = float(res["Capital_BuyHold"].iloc[-1])
     coincide = abs(cap_estrategia - cap_buy_hold) < 1e-6
@@ -64,27 +63,35 @@ def imprimir_reporte(metricas: dict, control: tuple | None = None, titulo: str =
     print(f"Sharpe                    : {metricas['sharpe']:.2f}")
 
 
-def graficar(datos, ticker: str, corta: int, larga: int) -> None:
-    """Grafica precio, medias y señales."""
-    cambios = datos["Senal"].diff()
-    compras = datos[cambios == 1]
-    ventas = datos[cambios == -1]
+def graficar(resultados, ticker: str, corta: int, larga: int) -> None:
+    """Grafica precio, medias, señales y curva de capital."""
+    cambios = resultados["Senal"].diff()
+    compras = resultados[cambios == 1]
+    ventas = resultados[cambios == -1]
 
-    fig, ax = plt.subplots(figsize=(12, 6))
-    ax.plot(datos.index, datos["Close"], label="Cierre", alpha=0.5)
-    ax.plot(datos.index, datos["MA_corta"], label=f"Media {corta}")
-    ax.plot(datos.index, datos["MA_larga"], label=f"Media {larga}")
-    ax.scatter(compras.index, compras["Close"], marker="^", color="green", s=100, label="Compra", zorder=5)
-    ax.scatter(ventas.index, ventas["Close"], marker="v", color="red", s=100, label="Venta", zorder=5)
-    ax.set_title(f"{ticker}: cruce de medias móviles ({corta}/{larga})")
-    ax.set_ylabel("Precio (USD)")
-    ax.legend()
-    ax.grid(alpha=0.3)
+    fig, (ax_price, ax_cap) = plt.subplots(2, 1, figsize=(12, 8), sharex=True)
+
+    ax_price.plot(resultados.index, resultados["Close"], label="Cierre", alpha=0.5)
+    ax_price.plot(resultados.index, resultados["MA_corta"], label=f"Media {corta}")
+    ax_price.plot(resultados.index, resultados["MA_larga"], label=f"Media {larga}")
+    ax_price.scatter(compras.index, compras["Close"], marker="^", color="green", s=100, label="Compra", zorder=5)
+    ax_price.scatter(ventas.index, ventas["Close"], marker="v", color="red", s=100, label="Venta", zorder=5)
+    ax_price.set_title(f"{ticker}: cruce de medias móviles ({corta}/{larga})")
+    ax_price.set_ylabel("Precio (USD)")
+    ax_price.legend()
+    ax_price.grid(alpha=0.3)
+
+    ax_cap.plot(resultados.index, resultados["Capital_Estrategia"], label="Capital Estrategia")
+    ax_cap.plot(resultados.index, resultados["Capital_BuyHold"], label="Capital Buy & Hold")
+    ax_cap.set_ylabel("Capital (USD)")
+    ax_cap.legend()
+    ax_cap.grid(alpha=0.3)
+
     plt.show()
 
 
 def main() -> None:
-    datos, _, metricas = correr_backtest(
+    datos, resultados, metricas = correr_backtest(
         ticker=TICKER,
         inicio=INICIO,
         fin=FIN,
@@ -98,8 +105,11 @@ def main() -> None:
         control=control,
         titulo=f"BACKTEST REAL (cruce {MEDIA_CORTA}/{MEDIA_LARGA})",
     )
-    graficar(datos, ticker=TICKER, corta=MEDIA_CORTA, larga=MEDIA_LARGA)
+    print(f"Operaciones               : {int(resultados['Operacion'].sum())}")
+    graficar(resultados, ticker=TICKER, corta=MEDIA_CORTA, larga=MEDIA_LARGA)
 
 
 if __name__ == "__main__":
     main()
+
+
